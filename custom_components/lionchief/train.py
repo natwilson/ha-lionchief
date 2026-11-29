@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any
@@ -14,9 +13,12 @@ from lionchief import LionChiefConnection, SoundSource, TrainStatus
 from homeassistant.components import bluetooth
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers.event import async_call_later
 
 _LOGGER = logging.getLogger(__name__)
 
+# After the link drops, wait this long before reconnecting.
+RECONNECT_DELAY = 2.0
 # After a failed automatic connection, wait this long before trying again.
 AUTO_CONNECT_RETRY = 30.0
 
@@ -52,7 +54,7 @@ class LionChiefTrain:
         self._unsubs: list[CALLBACK_TYPE] = []
         self._stopping = False
         self._connect_task: asyncio.Task | None = None
-        self._last_attempt: float | None = None
+        self._retry_unsub: CALLBACK_TYPE | None = None
 
     @property
     def available(self) -> bool:
@@ -82,6 +84,9 @@ class LionChiefTrain:
         self._stopping = True
         while self._unsubs:
             self._unsubs.pop()()
+        if self._retry_unsub is not None:
+            self._retry_unsub()
+            self._retry_unsub = None
         if self._connect_task is not None and not self._connect_task.done():
             self._connect_task.cancel()
         if self.connection.is_connected and self.state.speed != 0:
@@ -121,21 +126,19 @@ class LionChiefTrain:
 
     @callback
     def _maybe_connect(self) -> None:
-        """Connect in the background when the train is advertising.
+        """Connect in the background if the train is in range and not connected.
 
         A powered engine with no controller connected beeps until one connects
-        and sends a command. It advertises only while nothing is connected, so
-        an advertisement means it is waiting (after a power-up, a derailment,
-        or a dropped link).
+        and sends a command: after a power-up, a derailment, or a dropped link.
         """
-        if self._stopping or self.connection.is_connected:
+        if self._stopping or self.connection.is_connected or self._retry_unsub is not None:
             return
         if self._connect_task is not None and not self._connect_task.done():
             return
-        now = time.monotonic()
-        if self._last_attempt is not None and now - self._last_attempt < AUTO_CONNECT_RETRY:
+        if not bluetooth.async_address_present(self.hass, self.address, connectable=True):
+            # Out of range or unpowered. HA forgets it after a while, and its
+            # next advertisement then calls _on_advertisement.
             return
-        self._last_attempt = now
         self._connect_task = self.hass.async_create_background_task(
             self._async_auto_connect(), f"lionchief auto-connect {self.address}"
         )
@@ -151,14 +154,34 @@ class LionChiefTrain:
             await self.connection.motor.stop()
         except (BleakError, TimeoutError) as err:
             _LOGGER.debug("Could not connect to %s automatically: %s", self.name, err)
+            self._schedule_retry(AUTO_CONNECT_RETRY)
             return
-        self._last_attempt = None
+        _LOGGER.debug("Connected to %s automatically and sent stop", self.name)
         self.state.speed = 0
         self._notify()
 
+    @callback
+    def _schedule_retry(self, delay: float) -> None:
+        if self._stopping or self._retry_unsub is not None:
+            return
+
+        @callback
+        def _retry(_now) -> None:
+            self._retry_unsub = None
+            self._maybe_connect()
+
+        self._retry_unsub = async_call_later(self.hass, delay, _retry)
+
     def _on_disconnected(self, _connection: LionChiefConnection) -> None:
+        self.hass.loop.call_soon_threadsafe(self._on_link_lost)
+
+    @callback
+    def _on_link_lost(self) -> None:
         _LOGGER.debug("%s disconnected", self.name)
-        self.hass.loop.call_soon_threadsafe(self._notify)
+        self._notify()
+        # The engine goes back to advertising exactly as before, and HA only
+        # reports advertisements that change, so don't wait for one.
+        self._schedule_retry(RECONNECT_DELAY)
 
     def _on_notification(self, status: TrainStatus) -> None:
         self.hass.loop.call_soon_threadsafe(self._apply_status, status)

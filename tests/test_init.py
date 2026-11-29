@@ -1,3 +1,4 @@
+from datetime import timedelta
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -6,7 +7,8 @@ from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import STATE_ON, STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from homeassistant.util import dt as dt_util
+from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_time_changed
 
 from custom_components.lionchief.const import CONF_ADDRESS, DOMAIN
 
@@ -54,6 +56,8 @@ def bluetooth_mocks(client):
         "custom_components.lionchief.bluetooth.async_ble_device_from_address",
         return_value=service_info().device,
     ), patch(f"{BT}.async_register_callback", side_effect=register), patch(
+        f"{BT}.async_address_present", return_value=True
+    ), patch(
         f"{BT}.async_track_unavailable", side_effect=track
     ), patch(
         "lionchief.connection.establish_connection", AsyncMock(return_value=client)
@@ -217,32 +221,69 @@ async def test_auto_connects_and_stops_when_advertising(hass, bluetooth_mocks, c
 
 @pytest.mark.auto_connect
 async def test_auto_reconnects_after_link_drops(hass, bluetooth_mocks, client):
-    await setup_entry(hass)
-    await hass.async_block_till_done()
-    client.is_connected = False  # e.g. derailed: power lost, then back
-    bluetooth_mocks["adv"](service_info(), None)
-    await hass.async_block_till_done()
-    assert frames(client) == ["004500bb", "004500bb"]
-
-
-@pytest.mark.auto_connect
-async def test_auto_connect_failure_backs_off(hass, bluetooth_mocks, client):
-    connect = AsyncMock(side_effect=BleakError("busy"))
-    with patch("lionchief.connection.establish_connection", connect), patch(
-        f"{TRAIN}.time.monotonic", return_value=1000.0
-    ) as now:
+    with patch("lionchief.connection.establish_connection", AsyncMock(return_value=client)) as connect:
         await setup_entry(hass)
         await hass.async_block_till_done()
         assert connect.await_count == 1
 
-        bluetooth_mocks["adv"](service_info(), None)  # too soon: no retry
+        # e.g. derailed: the engine drops the link and advertises again, with
+        # the same data, so HA reports no new advertisement.
+        client.is_connected = False
+        connect.await_args.kwargs["disconnected_callback"](client)
+        await hass.async_block_till_done()
+        assert connect.await_count == 1  # waits RECONNECT_DELAY first
+
+        def reconnect(*args, **kwargs):
+            client.is_connected = True
+            return client
+
+        connect.side_effect = reconnect
+
+        async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=3))
+        await hass.async_block_till_done()
+        assert connect.await_count == 2
+    assert frames(client) == ["004500bb", "004500bb"]
+
+
+@pytest.mark.auto_connect
+async def test_auto_connect_failure_retries_later(hass, bluetooth_mocks, client):
+    connect = AsyncMock(side_effect=BleakError("busy"))
+    with patch("lionchief.connection.establish_connection", connect):
+        await setup_entry(hass)
         await hass.async_block_till_done()
         assert connect.await_count == 1
 
-        now.return_value = 1031.0
+        bluetooth_mocks["adv"](service_info(), None)  # retry pending: no extra attempt
+        await hass.async_block_till_done()
+        assert connect.await_count == 1
+
         connect.side_effect = None
         connect.return_value = client
-        bluetooth_mocks["adv"](service_info(), None)
+        async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=31))
         await hass.async_block_till_done()
         assert connect.await_count == 2
     assert frames(client) == ["004500bb"]
+
+
+@pytest.mark.auto_connect
+async def test_no_auto_connect_when_out_of_range(hass, bluetooth_mocks, client):
+    with patch(f"{BT}.async_address_present", return_value=False), patch(
+        "lionchief.connection.establish_connection", AsyncMock(return_value=client)
+    ) as connect:
+        await setup_entry(hass)
+        await hass.async_block_till_done()
+    connect.assert_not_awaited()
+
+
+@pytest.mark.auto_connect
+async def test_unload_cancels_pending_reconnect(hass, bluetooth_mocks, client):
+    with patch("lionchief.connection.establish_connection", AsyncMock(return_value=client)) as connect:
+        entry = await setup_entry(hass)
+        await hass.async_block_till_done()
+        client.is_connected = False
+        connect.await_args.kwargs["disconnected_callback"](client)
+        await hass.async_block_till_done()
+        assert await hass.config_entries.async_unload(entry.entry_id)
+        async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=60))
+        await hass.async_block_till_done()
+        assert connect.await_count == 1
