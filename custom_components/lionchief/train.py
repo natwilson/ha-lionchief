@@ -7,14 +7,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from bleak.exc import BleakError
-from lionchief import (
-    CommandEcho,
-    Direction,
-    LionChiefBluetoothCommands as Cmd,
-    LionChiefConnection,
-    SoundSource,
-    TrainStatus,
-)
+from lionchief import LionChiefConnection, SoundSource, TrainStatus
 
 from homeassistant.components import bluetooth
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
@@ -25,8 +18,9 @@ _LOGGER = logging.getLogger(__name__)
 
 @dataclass
 class TrainState:
-    """Last known state: from the engine's status frames and command echoes,
-    or what we sent. None until known."""
+    """Last known state: what we last sent, corrected by the engine's
+    occasional status frames (speed, direction). The engine doesn't
+    acknowledge commands. None until known."""
 
     speed: int | None = None
     forward: bool | None = None
@@ -116,35 +110,12 @@ class LionChiefTrain:
         _LOGGER.debug("%s disconnected", self.name)
         self.hass.loop.call_soon_threadsafe(self._notify)
 
-    def _on_notification(self, message: TrainStatus | CommandEcho) -> None:
-        self.hass.loop.call_soon_threadsafe(self._apply_notification, message)
+    def _on_notification(self, status: TrainStatus) -> None:
+        self.hass.loop.call_soon_threadsafe(self._apply_status, status)
 
     @callback
-    def _apply_notification(self, message: TrainStatus | CommandEcho) -> None:
-        state = self.state
-        if isinstance(message, TrainStatus):
-            state.speed, state.forward = message.speed, message.forward
-        else:
-            cmd, values = message.command_id, message.values
-            if not values:
-                return
-            first = values[0]
-            if cmd == Cmd.SetSpeed:
-                state.speed = first
-            elif cmd == Cmd.SetMovementDirection and first in (Direction.Forward, Direction.Reverse):
-                state.forward = first == Direction.Forward
-            elif cmd == Cmd.SetLightsState:
-                state.lights = bool(first)
-            elif cmd == Cmd.SetHornState:
-                state.horn = bool(first)
-            elif cmd == Cmd.SetBellState:
-                state.bell = bool(first)
-            elif cmd == Cmd.SetMasterVolume:
-                state.master_volume = first
-            elif cmd == Cmd.SetSoundVolume and len(values) >= 2 and first in iter(SoundSource):
-                state.sound_volumes[SoundSource(first)] = values[1]
-            else:
-                return
+    def _apply_status(self, status: TrainStatus) -> None:
+        self.state.speed, self.state.forward = status.speed, status.forward
         self._notify()
 
     async def async_send(

@@ -77,10 +77,10 @@ async def test_not_ready_when_out_of_range(hass):
 async def test_entities_created_unknown_and_assumed(hass, bluetooth_mocks):
     await setup_entry(hass)
     for platform, key, assumed in [
-        ("number", "speed", False), ("number", "master_volume", True),
+        ("number", "speed", True), ("number", "master_volume", True),
         ("number", "engine_volume", True), ("number", "horn_volume", True),
         ("number", "bell_volume", True), ("number", "speech_volume", True),
-        ("select", "direction", False),
+        ("select", "direction", True),
         ("switch", "lights", True), ("switch", "horn", True), ("switch", "bell", True),
         ("button", "stop", False), ("button", "announcement_ready_to_roll", False),
         ("button", "announcement_penna_flyer", False), ("button", "announcement_random", False),
@@ -174,16 +174,12 @@ async def test_engine_notifications_update_state(hass, bluetooth_mocks, client):
     handler = client.start_notify.await_args.args[1]
 
     handler(None, bytearray.fromhex("008102060200cc0d"))  # status: speed 6, reverse
-    handler(None, bytearray.fromhex("005100"))            # echo: lights off
-    handler(None, bytearray.fromhex("00440205"))          # echo: bell volume 5
-    handler(None, bytearray.fromhex("004c03"))            # echo: master volume 3
+    handler(None, bytearray.fromhex("005100"))            # not a status frame: ignored
     await hass.async_block_till_done()
 
     assert hass.states.get(entity_id(hass, "number", "speed")).state == "6"
     assert hass.states.get(entity_id(hass, "select", "direction")).state == "reverse"
-    assert hass.states.get(lights).state == "off"
-    assert hass.states.get(entity_id(hass, "number", "bell_volume")).state == "5"
-    assert hass.states.get(entity_id(hass, "number", "master_volume")).state == "3"
+    assert hass.states.get(lights).state == "on"
 
 
 async def test_unload_stops_train_with_unknown_speed(hass, bluetooth_mocks, client):

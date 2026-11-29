@@ -53,7 +53,6 @@ NUMBERS = (
         get_fn=lambda s: s.speed,
         set_fn=lambda c, v: c.motor.set_speed(v),
         store_fn=_store_speed,
-        assumed=False,  # the engine reports its speed
     ),
     LionChiefNumberDescription(
         key="master_volume",

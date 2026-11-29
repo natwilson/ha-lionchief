@@ -28,8 +28,8 @@ Reports of other models are welcome.
 
 | Entity | Type | Notes |
 |---|---|---|
-| Speed | number (slider) | 0 (stopped) to 31; the engine reports it back |
-| Direction | select | Forward / Reverse; the engine reports it back |
+| Speed | number (slider) | 0 (stopped) to 31 |
+| Direction | select | Forward / Reverse |
 | Stop | button | Speed 0 |
 | Lights | switch | |
 | Horn | switch | Sounds until turned off |
@@ -38,12 +38,11 @@ Reports of other models are welcome.
 | Master volume | number (config) | 0 to 7 |
 | Engine sound / Horn / Bell / Announcement volume | number (config) | 0 to 7; engine sound 0 silences the idle rumble |
 
-The integration listens to the engine's notifications. Speed and direction
-come from its status reports, and every other entity updates from the echo
-the engine sends when it receives a command. After a restart, or after the
-engine is power-cycled, entities show *unknown* until they are set or the
-engine reports them. Volumes, lights, horn and bell are marked
-`assumed_state`.
+The engine doesn't acknowledge commands, so entities show what Home Assistant
+last sent and are marked `assumed_state`. The engine sometimes sends a status
+report, and Speed and Direction are corrected from it when it does. After a
+restart, or after the engine is power-cycled, entities show *unknown* until
+they are set.
 
 When the integration is unloaded or Home Assistant stops, the engine is sent
 speed 0 (unless it is known to be stopped) before disconnecting.

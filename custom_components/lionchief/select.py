@@ -20,7 +20,6 @@ async def async_setup_entry(
 
 class LionChiefDirection(LionChiefEntity, SelectEntity):
     _attr_options = [DIRECTION_FORWARD, DIRECTION_REVERSE]
-    _attr_assumed_state = False  # the engine reports its direction
 
     @property
     def current_option(self) -> str | None:
