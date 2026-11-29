@@ -13,6 +13,18 @@ from custom_components.lionchief.const import CONF_ADDRESS, DOMAIN
 from .conftest import ADDRESS, NAME, service_info
 
 BT = "custom_components.lionchief.train.bluetooth"
+TRAIN = "custom_components.lionchief.train"
+
+
+@pytest.fixture(autouse=True)
+def no_auto_connect(request):
+    """Most tests check frames sent by entities, so skip the automatic
+    connect-and-stop unless a test is marked auto_connect."""
+    if request.node.get_closest_marker("auto_connect"):
+        yield
+        return
+    with patch(f"{TRAIN}.LionChiefTrain._maybe_connect"):
+        yield
 
 
 @pytest.fixture
@@ -187,3 +199,50 @@ async def test_unload_stops_train_with_unknown_speed(hass, bluetooth_mocks, clie
     await hass.services.async_call("switch", "turn_on", {"entity_id": entity_id(hass, "switch", "lights")}, blocking=True)
     assert await hass.config_entries.async_unload(entry.entry_id)
     assert frames(client)[-1] == "004500bb"
+
+
+@pytest.mark.auto_connect
+async def test_auto_connects_and_stops_when_advertising(hass, bluetooth_mocks, client):
+    await setup_entry(hass)
+    await hass.async_block_till_done()
+    # Speed 0 stops the engine's waiting beeps.
+    assert frames(client) == ["004500bb"]
+    assert hass.states.get(entity_id(hass, "number", "speed")).state == "0"
+
+    # Advertisements while connected don't reconnect.
+    bluetooth_mocks["adv"](service_info(), None)
+    await hass.async_block_till_done()
+    assert frames(client) == ["004500bb"]
+
+
+@pytest.mark.auto_connect
+async def test_auto_reconnects_after_link_drops(hass, bluetooth_mocks, client):
+    await setup_entry(hass)
+    await hass.async_block_till_done()
+    client.is_connected = False  # e.g. derailed: power lost, then back
+    bluetooth_mocks["adv"](service_info(), None)
+    await hass.async_block_till_done()
+    assert frames(client) == ["004500bb", "004500bb"]
+
+
+@pytest.mark.auto_connect
+async def test_auto_connect_failure_backs_off(hass, bluetooth_mocks, client):
+    connect = AsyncMock(side_effect=BleakError("busy"))
+    with patch("lionchief.connection.establish_connection", connect), patch(
+        f"{TRAIN}.time.monotonic", return_value=1000.0
+    ) as now:
+        await setup_entry(hass)
+        await hass.async_block_till_done()
+        assert connect.await_count == 1
+
+        bluetooth_mocks["adv"](service_info(), None)  # too soon: no retry
+        await hass.async_block_till_done()
+        assert connect.await_count == 1
+
+        now.return_value = 1031.0
+        connect.side_effect = None
+        connect.return_value = client
+        bluetooth_mocks["adv"](service_info(), None)
+        await hass.async_block_till_done()
+        assert connect.await_count == 2
+    assert frames(client) == ["004500bb"]
