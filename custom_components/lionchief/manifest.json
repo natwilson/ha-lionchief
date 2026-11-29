@@ -4,7 +4,6 @@
   "bluetooth": [
     {
       "service_uuid": "e20a39f4-73f5-4bc4-a12f-17d1ad07a961",
-      "local_name": "LC*",
       "connectable": true
     }
   ],

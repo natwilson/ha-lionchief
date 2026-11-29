@@ -15,7 +15,9 @@ from .const import CONF_ADDRESS, DOMAIN
 
 def _is_lionchief(info: BluetoothServiceInfoBleak) -> bool:
     # The service UUID is also Apple's widely copied "BTLE Transfer" sample
-    # UUID, so require a LionChief name ("LC...") as well.
+    # UUID, so require a LionChief name ("LC...") as well. This can't go in
+    # the manifest: HA rejects local_name patterns in the first 3 characters,
+    # and that error stops the whole bluetooth integration from loading.
     return LIONCHIEF_SERVICE_UUID in {u.lower() for u in info.service_uuids} and (
         info.name or ""
     ).upper().startswith("LC")
@@ -31,6 +33,8 @@ class LionChiefConfigFlow(ConfigFlow, domain=DOMAIN):
     async def async_step_bluetooth(
         self, discovery_info: BluetoothServiceInfoBleak
     ) -> ConfigFlowResult:
+        if not _is_lionchief(discovery_info):
+            return self.async_abort(reason="not_supported")
         await self.async_set_unique_id(discovery_info.address)
         self._abort_if_unique_id_configured()
         self._discovery = discovery_info

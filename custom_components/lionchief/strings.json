@@ -14,7 +14,8 @@
     },
     "abort": {
       "no_devices_found": "No LionChief locomotive found. Power it on, disconnect the LionChief app, and make sure a Bluetooth adapter or proxy is in range.",
-      "already_configured": "This locomotive is already configured."
+      "already_configured": "This locomotive is already configured.",
+      "not_supported": "This device uses the LionChief Bluetooth service but isn't a LionChief locomotive."
     }
   },
   "entity": {

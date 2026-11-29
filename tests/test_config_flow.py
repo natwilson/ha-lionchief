@@ -70,3 +70,13 @@ async def test_user_step_ignores_non_lionchief_names_with_the_shared_uuid(hass):
         )
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "no_devices_found"
+
+
+async def test_bluetooth_discovery_of_other_device_with_shared_uuid_aborts(hass):
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN,
+        context={"source": config_entries.SOURCE_BLUETOOTH},
+        data=service_info("11:22:33:44:55:66", "TransferService"),
+    )
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "not_supported"
