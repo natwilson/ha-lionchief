@@ -75,6 +75,13 @@ pip install -r requirements_test.txt
 pytest
 ```
 
+## Disclaimer
+
+This is an independent, community project. It is not affiliated with,
+endorsed by, or supported by Lionel, LLC. "Lionel" and "LionChief" are
+trademarks of Lionel, LLC, used here only to describe compatibility.
+Use it at your own risk.
+
 ## License
 
 MIT
