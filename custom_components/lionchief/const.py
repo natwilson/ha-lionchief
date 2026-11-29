@@ -1,0 +1,6 @@
+DOMAIN = "lionchief"
+CONF_ADDRESS = "address"
+MANUFACTURER = "Lionel"
+MODEL = "LionChief"
+DIRECTION_FORWARD = "forward"
+DIRECTION_REVERSE = "reverse"

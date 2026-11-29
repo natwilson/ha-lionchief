@@ -1,0 +1,70 @@
+{
+  "entity": {
+    "button": {
+      "stop": {
+        "default": "mdi:stop-circle"
+      },
+      "announcement_random": {
+        "default": "mdi:account-voice"
+      },
+      "announcement_ready_to_roll": {
+        "default": "mdi:account-voice"
+      },
+      "announcement_hey_there": {
+        "default": "mdi:account-voice"
+      },
+      "announcement_squeaky": {
+        "default": "mdi:account-voice"
+      },
+      "announcement_water_and_fire": {
+        "default": "mdi:account-voice"
+      },
+      "announcement_fastest_freight": {
+        "default": "mdi:account-voice"
+      },
+      "announcement_penna_flyer": {
+        "default": "mdi:account-voice"
+      }
+    },
+    "number": {
+      "speed": {
+        "default": "mdi:speedometer"
+      },
+      "master_volume": {
+        "default": "mdi:volume-high"
+      },
+      "engine_volume": {
+        "default": "mdi:engine"
+      },
+      "horn_volume": {
+        "default": "mdi:bullhorn"
+      },
+      "bell_volume": {
+        "default": "mdi:bell"
+      },
+      "speech_volume": {
+        "default": "mdi:account-voice"
+      }
+    },
+    "select": {
+      "direction": {
+        "default": "mdi:swap-horizontal",
+        "state": {
+          "forward": "mdi:arrow-right-bold",
+          "reverse": "mdi:arrow-left-bold"
+        }
+      }
+    },
+    "switch": {
+      "lights": {
+        "default": "mdi:car-light-high"
+      },
+      "horn": {
+        "default": "mdi:bullhorn"
+      },
+      "bell": {
+        "default": "mdi:bell-ring"
+      }
+    }
+  }
+}

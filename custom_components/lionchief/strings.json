@@ -1,0 +1,88 @@
+{
+  "config": {
+    "flow_title": "{name}",
+    "step": {
+      "confirm": {
+        "description": "Set up the LionChief locomotive {name}? Put it on powered track first; it only advertises while it has power and no remote or app is connected."
+      },
+      "user": {
+        "description": "Select the LionChief locomotive to add.",
+        "data": {
+          "address": "Locomotive"
+        }
+      }
+    },
+    "abort": {
+      "no_devices_found": "No LionChief locomotive found. Power it on, disconnect the LionChief app, and make sure a Bluetooth adapter or proxy is in range.",
+      "already_configured": "This locomotive is already configured."
+    }
+  },
+  "entity": {
+    "button": {
+      "stop": {
+        "name": "Stop"
+      },
+      "announcement_random": {
+        "name": "Announcement: random"
+      },
+      "announcement_ready_to_roll": {
+        "name": "Announcement: Ready to Roll"
+      },
+      "announcement_hey_there": {
+        "name": "Announcement: Hey There"
+      },
+      "announcement_squeaky": {
+        "name": "Announcement: Squeaky"
+      },
+      "announcement_water_and_fire": {
+        "name": "Announcement: Water and Fire"
+      },
+      "announcement_fastest_freight": {
+        "name": "Announcement: Fastest Freight"
+      },
+      "announcement_penna_flyer": {
+        "name": "Announcement: Penna Flyer"
+      }
+    },
+    "number": {
+      "speed": {
+        "name": "Speed"
+      },
+      "master_volume": {
+        "name": "Master volume"
+      },
+      "engine_volume": {
+        "name": "Engine sound volume"
+      },
+      "horn_volume": {
+        "name": "Horn volume"
+      },
+      "bell_volume": {
+        "name": "Bell volume"
+      },
+      "speech_volume": {
+        "name": "Announcement volume"
+      }
+    },
+    "select": {
+      "direction": {
+        "name": "Direction",
+        "state": {
+          "forward": "Forward",
+          "reverse": "Reverse"
+        }
+      }
+    },
+    "switch": {
+      "lights": {
+        "name": "Lights"
+      },
+      "horn": {
+        "name": "Horn"
+      },
+      "bell": {
+        "name": "Bell"
+      }
+    }
+  }
+}

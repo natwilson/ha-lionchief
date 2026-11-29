@@ -1,0 +1,193 @@
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import pytest
+from bleak.exc import BleakError
+from homeassistant.config_entries import ConfigEntryState
+from homeassistant.const import STATE_ON, STATE_UNAVAILABLE, STATE_UNKNOWN
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import entity_registry as er
+from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+from custom_components.lionchief.const import CONF_ADDRESS, DOMAIN
+
+from .conftest import ADDRESS, NAME, service_info
+
+BT = "custom_components.lionchief.train.bluetooth"
+
+
+@pytest.fixture
+def client():
+    """The BleakClient that bleak-retry-connector would return."""
+    c = MagicMock()
+    c.is_connected = True
+    c.write_gatt_char = AsyncMock()
+    c.start_notify = AsyncMock()
+    c.disconnect = AsyncMock()
+    return c
+
+
+@pytest.fixture
+def bluetooth_mocks(client):
+    callbacks = {}
+
+    def register(hass, cb, matcher, mode):
+        callbacks["adv"] = cb
+        return lambda: None
+
+    def track(hass, cb, address, connectable):
+        callbacks["gone"] = cb
+        return lambda: None
+
+    with patch(
+        "custom_components.lionchief.bluetooth.async_ble_device_from_address",
+        return_value=service_info().device,
+    ), patch(f"{BT}.async_register_callback", side_effect=register), patch(
+        f"{BT}.async_track_unavailable", side_effect=track
+    ), patch(
+        "lionchief.connection.establish_connection", AsyncMock(return_value=client)
+    ):
+        yield callbacks
+
+
+def frames(client):
+    return [c.args[1].hex() for c in client.write_gatt_char.await_args_list]
+
+
+async def setup_entry(hass) -> MockConfigEntry:
+    entry = MockConfigEntry(domain=DOMAIN, title=NAME, unique_id=ADDRESS, data={CONF_ADDRESS: ADDRESS})
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert entry.state is ConfigEntryState.LOADED
+    return entry
+
+
+def entity_id(hass, platform, key):
+    return er.async_get(hass).async_get_entity_id(platform, DOMAIN, f"{ADDRESS}_{key}")
+
+
+async def test_not_ready_when_out_of_range(hass):
+    entry = MockConfigEntry(domain=DOMAIN, title=NAME, unique_id=ADDRESS, data={CONF_ADDRESS: ADDRESS})
+    entry.add_to_hass(hass)
+    with patch("custom_components.lionchief.bluetooth.async_ble_device_from_address", return_value=None):
+        await hass.config_entries.async_setup(entry.entry_id)
+    assert entry.state is ConfigEntryState.SETUP_RETRY
+
+
+async def test_entities_created_unknown_and_assumed(hass, bluetooth_mocks):
+    await setup_entry(hass)
+    for platform, key, assumed in [
+        ("number", "speed", False), ("number", "master_volume", True),
+        ("number", "engine_volume", True), ("number", "horn_volume", True),
+        ("number", "bell_volume", True), ("number", "speech_volume", True),
+        ("select", "direction", False),
+        ("switch", "lights", True), ("switch", "horn", True), ("switch", "bell", True),
+        ("button", "stop", False), ("button", "announcement_ready_to_roll", False),
+        ("button", "announcement_penna_flyer", False), ("button", "announcement_random", False),
+    ]:
+        state = hass.states.get(entity_id(hass, platform, key))
+        assert state is not None, key
+        assert state.state == STATE_UNKNOWN, key
+        assert state.attributes.get("assumed_state", False) is assumed, key
+    assert hass.states.get(entity_id(hass, "number", "speed")).attributes["max"] == 31
+    assert len(er.async_entries_for_config_entry(er.async_get(hass), hass.config_entries.async_entries(DOMAIN)[0].entry_id)) == 18
+
+
+async def test_controls_send_frames_and_update_state(hass, bluetooth_mocks, client):
+    await setup_entry(hass)
+    speed = entity_id(hass, "number", "speed")
+    await hass.services.async_call("number", "set_value", {"entity_id": speed, "value": 31}, blocking=True)
+    await hass.services.async_call(
+        "select", "select_option",
+        {"entity_id": entity_id(hass, "select", "direction"), "option": "reverse"}, blocking=True,
+    )
+    for key in ("lights", "horn", "bell"):
+        await hass.services.async_call("switch", "turn_on", {"entity_id": entity_id(hass, "switch", key)}, blocking=True)
+    await hass.services.async_call("switch", "turn_off", {"entity_id": entity_id(hass, "switch", "horn")}, blocking=True)
+    await hass.services.async_call(
+        "number", "set_value", {"entity_id": entity_id(hass, "number", "master_volume"), "value": 7}, blocking=True
+    )
+    await hass.services.async_call(
+        "number", "set_value", {"entity_id": entity_id(hass, "number", "engine_volume"), "value": 0}, blocking=True
+    )
+    await hass.services.async_call(
+        "button", "press", {"entity_id": entity_id(hass, "button", "announcement_ready_to_roll")}, blocking=True
+    )
+    await hass.services.async_call("button", "press", {"entity_id": entity_id(hass, "button", "stop")}, blocking=True)
+
+    # Without the checksum byte, these are the frames the real engine obeyed.
+    assert [f[:-2] for f in frames(client)] == [
+        "00451f", "004602", "005101", "004801", "004701", "004800", "004c07",
+        "00440400", "004d0100", "004500",
+    ]
+    assert hass.states.get(entity_id(hass, "number", "engine_volume")).state == "0"
+    assert hass.states.get(speed).state == "0"
+    assert hass.states.get(entity_id(hass, "select", "direction")).state == "reverse"
+    assert hass.states.get(entity_id(hass, "switch", "lights")).state == STATE_ON
+    assert hass.states.get(entity_id(hass, "switch", "horn")).state == "off"
+
+
+async def test_failed_write_raises_and_keeps_state(hass, bluetooth_mocks, client):
+    await setup_entry(hass)
+    client.write_gatt_char.side_effect = BleakError("out of range")
+    lights = entity_id(hass, "switch", "lights")
+    with pytest.raises(HomeAssistantError):
+        await hass.services.async_call("switch", "turn_on", {"entity_id": lights}, blocking=True)
+    assert hass.states.get(lights).state == STATE_UNKNOWN
+
+
+async def test_unavailable_until_seen_again(hass, bluetooth_mocks, client):
+    await setup_entry(hass)
+    lights = entity_id(hass, "switch", "lights")
+    bluetooth_mocks["gone"](service_info())
+    await hass.async_block_till_done()
+    assert hass.states.get(lights).state == STATE_UNAVAILABLE
+
+    bluetooth_mocks["adv"](service_info(), None)
+    await hass.async_block_till_done()
+    assert hass.states.get(lights).state == STATE_UNKNOWN
+
+
+async def test_connected_train_stays_available_when_not_advertising(hass, bluetooth_mocks, client):
+    await setup_entry(hass)
+    lights = entity_id(hass, "switch", "lights")
+    await hass.services.async_call("switch", "turn_on", {"entity_id": lights}, blocking=True)
+    bluetooth_mocks["gone"](service_info())
+    await hass.async_block_till_done()
+    assert hass.states.get(lights).state == STATE_ON
+
+
+async def test_unload_stops_moving_train_and_disconnects(hass, bluetooth_mocks, client):
+    entry = await setup_entry(hass)
+    await hass.services.async_call(
+        "number", "set_value", {"entity_id": entity_id(hass, "number", "speed"), "value": 10}, blocking=True
+    )
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    assert frames(client)[-1] == "004500bb"
+    client.disconnect.assert_awaited_once()
+
+
+async def test_engine_notifications_update_state(hass, bluetooth_mocks, client):
+    await setup_entry(hass)
+    lights = entity_id(hass, "switch", "lights")
+    await hass.services.async_call("switch", "turn_on", {"entity_id": lights}, blocking=True)
+    handler = client.start_notify.await_args.args[1]
+
+    handler(None, bytearray.fromhex("008102060200cc0d"))  # status: speed 6, reverse
+    handler(None, bytearray.fromhex("005100"))            # echo: lights off
+    handler(None, bytearray.fromhex("00440205"))          # echo: bell volume 5
+    handler(None, bytearray.fromhex("004c03"))            # echo: master volume 3
+    await hass.async_block_till_done()
+
+    assert hass.states.get(entity_id(hass, "number", "speed")).state == "6"
+    assert hass.states.get(entity_id(hass, "select", "direction")).state == "reverse"
+    assert hass.states.get(lights).state == "off"
+    assert hass.states.get(entity_id(hass, "number", "bell_volume")).state == "5"
+    assert hass.states.get(entity_id(hass, "number", "master_volume")).state == "3"
+
+
+async def test_unload_stops_train_with_unknown_speed(hass, bluetooth_mocks, client):
+    entry = await setup_entry(hass)
+    await hass.services.async_call("switch", "turn_on", {"entity_id": entity_id(hass, "switch", "lights")}, blocking=True)
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    assert frames(client)[-1] == "004500bb"
