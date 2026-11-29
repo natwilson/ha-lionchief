@@ -19,4 +19,4 @@ def test_bluetooth_matchers_are_accepted_by_home_assistant():
 
 def test_requirements_pin_the_library():
     manifest = json.loads(MANIFEST.read_text())
-    assert manifest["requirements"] == ["lionchief-ble==2.0.0"]
+    assert manifest["requirements"] == ["lionchief-ble==2.0.1"]

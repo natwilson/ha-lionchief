@@ -1,5 +1,5 @@
 pytest-homeassistant-custom-component
-lionchief-ble==2.0.0
+lionchief-ble==2.0.1
 # Needed by Home Assistant's bluetooth component, which the integration imports.
 aiousbwatcher
 bleak
