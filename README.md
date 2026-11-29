@@ -4,6 +4,26 @@ Control Lionel LionChief Bluetooth locomotives from Home Assistant, through the
 host's Bluetooth adapter or an ESPHome Bluetooth proxy. Uses the
 [lionchief-ble](https://github.com/natwilson/lionchief-ble) library.
 
+## Tested hardware
+
+Developed and tested with the **Lionel Peppermint Railroad** ready-to-run
+O-gauge set (**2523120**), whose engine advertises over Bluetooth as
+`LC010A00`. Its LionChief remote is labelled **2524**.
+
+| Set box | LionChief remote |
+|---|---|
+| <img src="images/peppermint-railroad-2523120-box.jpg" alt="Lionel Peppermint Railroad set 2523120 box" width="360"> | <img src="images/lionchief-remote-2524.jpg" alt="LionChief remote 2524" width="360"> |
+
+The remote's controls map to this integration: the throttle knob (forward /
+reverse) to **Speed** and **Direction**, and the whistle, voice and bell
+buttons to **Horn**, the **Announcement** buttons and **Bell**. The engine
+takes one Bluetooth connection at a time, so close the Lionel app before Home
+Assistant connects. Whether the remote can be used while Home Assistant is
+connected hasn't been tested yet.
+
+Other LionChief Bluetooth engines use the same protocol and should work.
+Reports of other models are welcome.
+
 ## Entities
 
 | Entity | Type | Notes |
