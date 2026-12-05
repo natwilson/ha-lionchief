@@ -47,7 +47,10 @@ they are set.
 A powered engine with nothing connected beeps until a controller connects
 and sends a command. So whenever the engine advertises (after it is powered
 on, re-railed after a derailment, or after the link drops), Home Assistant
-connects and sends speed 0, which stops the beeping. Home Assistant then
+connects and sends speed 0, which stops the beeping. Losing the link usually
+means the engine lost power and reset, so Home Assistant also re-sends the
+volumes it last set (an engine sound of 0 stays off), turns the horn and bell
+off, and shows the lights as unknown. Home Assistant then
 holds the engine's only Bluetooth connection, so the Lionel app can't connect
 while this integration is loaded; disable the config entry to use the app.
 

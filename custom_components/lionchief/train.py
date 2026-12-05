@@ -152,13 +152,36 @@ class LionChiefTrain:
         try:
             await self.connection.connect()
             await self.connection.motor.stop()
+            self.state.speed = 0
+            await self._async_restore_settings()
         except (BleakError, TimeoutError) as err:
             _LOGGER.debug("Could not connect to %s automatically: %s", self.name, err)
             self._schedule_retry(AUTO_CONNECT_RETRY)
+            self._notify()
             return
-        _LOGGER.debug("Connected to %s automatically and sent stop", self.name)
-        self.state.speed = 0
+        _LOGGER.debug("Connected to %s automatically, sent stop and restored settings", self.name)
         self._notify()
+
+    async def _async_restore_settings(self) -> None:
+        """Bring a reset engine back in line with what HA last set.
+
+        The link is usually lost because the engine lost power (switched off
+        or derailed), which resets it, so its volumes and lights may no longer
+        match what HA shows. Re-send the volumes set from HA (re-sending is
+        harmless if nothing changed), make sure the horn and bell are off, and
+        forget the lights.
+        """
+        state = self.state
+        sound = self.connection.sound
+        if state.master_volume is not None:
+            await sound.set_master_volume(state.master_volume)
+        for source, volume in list(state.sound_volumes.items()):
+            await sound.set_sound_volume(source, volume)
+        await sound.set_horn(False)
+        state.horn = False
+        await sound.set_bell(False)
+        state.bell = False
+        state.lights = None
 
     @callback
     def _schedule_retry(self, delay: float) -> None:

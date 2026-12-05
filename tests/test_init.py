@@ -16,6 +16,9 @@ from .conftest import ADDRESS, NAME, service_info
 
 BT = "custom_components.lionchief.train.bluetooth"
 TRAIN = "custom_components.lionchief.train"
+# What an automatic connect sends: speed 0, horn off, bell off.
+STOP = "004500bb"
+RECONNECT = [STOP, "004800b8", "004700b9"]
 
 
 @pytest.fixture(autouse=True)
@@ -179,7 +182,7 @@ async def test_unload_stops_moving_train_and_disconnects(hass, bluetooth_mocks, 
         "number", "set_value", {"entity_id": entity_id(hass, "number", "speed"), "value": 10}, blocking=True
     )
     assert await hass.config_entries.async_unload(entry.entry_id)
-    assert frames(client)[-1] == "004500bb"
+    assert frames(client)[-1] == STOP
     client.disconnect.assert_awaited_once()
 
 
@@ -202,7 +205,7 @@ async def test_unload_stops_train_with_unknown_speed(hass, bluetooth_mocks, clie
     entry = await setup_entry(hass)
     await hass.services.async_call("switch", "turn_on", {"entity_id": entity_id(hass, "switch", "lights")}, blocking=True)
     assert await hass.config_entries.async_unload(entry.entry_id)
-    assert frames(client)[-1] == "004500bb"
+    assert frames(client)[-1] == STOP
 
 
 @pytest.mark.auto_connect
@@ -210,13 +213,13 @@ async def test_auto_connects_and_stops_when_advertising(hass, bluetooth_mocks, c
     await setup_entry(hass)
     await hass.async_block_till_done()
     # Speed 0 stops the engine's waiting beeps.
-    assert frames(client) == ["004500bb"]
+    assert frames(client) == RECONNECT
     assert hass.states.get(entity_id(hass, "number", "speed")).state == "0"
 
     # Advertisements while connected don't reconnect.
     bluetooth_mocks["adv"](service_info(), None)
     await hass.async_block_till_done()
-    assert frames(client) == ["004500bb"]
+    assert frames(client) == RECONNECT
 
 
 @pytest.mark.auto_connect
@@ -242,7 +245,7 @@ async def test_auto_reconnects_after_link_drops(hass, bluetooth_mocks, client):
         async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=3))
         await hass.async_block_till_done()
         assert connect.await_count == 2
-    assert frames(client) == ["004500bb", "004500bb"]
+    assert frames(client) == RECONNECT * 2
 
 
 @pytest.mark.auto_connect
@@ -262,7 +265,7 @@ async def test_auto_connect_failure_retries_later(hass, bluetooth_mocks, client)
         async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=31))
         await hass.async_block_till_done()
         assert connect.await_count == 2
-    assert frames(client) == ["004500bb"]
+    assert frames(client) == RECONNECT
 
 
 @pytest.mark.auto_connect
@@ -287,3 +290,36 @@ async def test_unload_cancels_pending_reconnect(hass, bluetooth_mocks, client):
         async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=60))
         await hass.async_block_till_done()
         assert connect.await_count == 1
+
+
+@pytest.mark.auto_connect
+async def test_reconnect_restores_volumes_and_clears_sounds(hass, bluetooth_mocks, client):
+    with patch("lionchief.connection.establish_connection", AsyncMock(return_value=client)) as connect:
+        await setup_entry(hass)
+        await hass.async_block_till_done()
+        for key, value in (("master_volume", 5), ("engine_volume", 0)):
+            await hass.services.async_call(
+                "number", "set_value", {"entity_id": entity_id(hass, "number", key), "value": value}, blocking=True
+            )
+        for key in ("lights", "horn"):
+            await hass.services.async_call("switch", "turn_on", {"entity_id": entity_id(hass, "switch", key)}, blocking=True)
+        client.write_gatt_char.reset_mock()
+
+        # Power lost (e.g. derailed) and back.
+        client.is_connected = False
+        connect.await_args.kwargs["disconnected_callback"](client)
+        await hass.async_block_till_done()
+
+        def reconnect(*args, **kwargs):
+            client.is_connected = True
+            return client
+
+        connect.side_effect = reconnect
+        async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=3))
+        await hass.async_block_till_done()
+
+    assert [f[:-2] for f in frames(client)] == ["004500", "004c05", "00440400", "004800", "004700"]
+    assert hass.states.get(entity_id(hass, "number", "master_volume")).state == "5"
+    assert hass.states.get(entity_id(hass, "number", "engine_volume")).state == "0"
+    assert hass.states.get(entity_id(hass, "switch", "horn")).state == "off"
+    assert hass.states.get(entity_id(hass, "switch", "lights")).state == STATE_UNKNOWN
